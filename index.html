@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Kanban — Vibe Dev</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              500: '#0ea5e9',
+              600: '#0284c7',
+              700: '#0369a1',
+              900: '#0c4a6e',
+            },
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    .kanban-scroll::-webkit-scrollbar { height: 6px; width: 6px; }
+    .kanban-scroll::-webkit-scrollbar-track { background: transparent; }
+    .kanban-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    .kanban-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .kanban-card {
+      transition: opacity 0.3s ease, transform 0.3s ease, max-height 0.35s ease, margin 0.3s ease, padding 0.3s ease, border-width 0.2s ease;
+      max-height: 600px;
+    }
+    .kanban-card.dragging { opacity: 0.45; transform: rotate(2deg); }
+    .kanban-card.filtered-hidden {
+      opacity: 0;
+      transform: scale(0.92);
+      max-height: 0;
+      margin-top: 0 !important;
+      margin-bottom: 0 !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      overflow: hidden;
+      pointer-events: none;
+      border-width: 0;
+    }
+    .kanban-column.drag-over .kanban-dropzone { outline: 2px dashed #0ea5e9; outline-offset: 4px; border-radius: 0.5rem; }
+    .view-panel { animation: fadeIn 0.25s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .bar-fill { transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1); }
+    #task-modal:not(.hidden) { animation: modalIn 0.2s ease; }
+    @keyframes modalIn { from { opacity: 0; } to { opacity: 1; } }
+    #task-modal .modal-panel { animation: panelIn 0.25s ease; }
+    @keyframes panelIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  </style>
+</head>
+<body class="bg-slate-100 font-sans text-slate-800 antialiased">
+
+  <div class="flex h-screen overflow-hidden">
+
+    <!-- Sidebar Ejecutivo -->
+    <aside class="hidden w-72 flex-shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
+      <div class="border-b border-slate-200 px-6 py-5">
+        <div class="flex items-center gap-3">
+          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-white shadow-lg shadow-brand-600/30">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-lg font-bold text-slate-900">Vibe Kanban</h1>
+            <p class="text-xs text-slate-500">Sprint 24 · Q2 2026</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto kanban-scroll px-4 py-5">
+        <p class="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Resumen ejecutivo</p>
+
+        <div class="space-y-3">
+          <div class="rounded-xl border border-slate-200 bg-gradient-to-br from-white to-slate-50 p-4 shadow-sm">
+            <div class="mb-2 flex items-center justify-between">
+              <span class="text-sm font-medium text-slate-600">Velocidad</span>
+              <span id="sidebar-velocity-badge" class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">—</span>
+            </div>
+            <p class="text-3xl font-bold text-slate-900"><span id="sidebar-done-points">0</span> <span class="text-base font-normal text-slate-400">pts</span></p>
+            <p class="mt-1 text-xs text-slate-500">puntos completados en el sprint</p>
+            <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200">
+              <div id="sidebar-velocity-bar" class="bar-fill h-full w-0 rounded-full bg-emerald-500"></div>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="mb-2 flex items-center justify-between">
+              <span class="text-sm font-medium text-slate-600">Burndown</span>
+              <span id="sidebar-burndown-status" class="text-xs font-medium text-amber-600">—</span>
+            </div>
+            <p id="sidebar-burndown-pct" class="text-3xl font-bold text-slate-900">0%</p>
+            <p id="sidebar-burndown-detail" class="mt-1 text-xs text-slate-500">0 de 0 tareas completadas</p>
+            <div class="mt-3 flex gap-1" id="sidebar-burndown-bars"></div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <span class="text-sm font-medium text-slate-600">WIP actual</span>
+            <div class="mt-2 flex items-end gap-3">
+              <p id="wip-total" class="text-3xl font-bold text-slate-900">0</p>
+              <p class="mb-1 text-xs text-slate-500">límite: <span id="wip-limit">8</span></p>
+            </div>
+            <div class="mt-3 grid grid-cols-4 gap-2 text-center">
+              <div class="rounded-lg bg-slate-100 py-2">
+                <p id="wip-todo" class="text-lg font-bold text-slate-700">0</p>
+                <p class="text-[10px] text-slate-500">Por hacer</p>
+              </div>
+              <div class="rounded-lg bg-blue-50 py-2">
+                <p id="wip-progress" class="text-lg font-bold text-blue-700">0</p>
+                <p class="text-[10px] text-blue-600">Progreso</p>
+              </div>
+              <div class="rounded-lg bg-amber-50 py-2">
+                <p id="wip-qa" class="text-lg font-bold text-amber-700">0</p>
+                <p class="text-[10px] text-amber-600">QA</p>
+              </div>
+              <div class="rounded-lg bg-emerald-50 py-2">
+                <p id="wip-done" class="text-lg font-bold text-emerald-700">0</p>
+                <p class="text-[10px] text-emerald-600">Hecho</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <span class="text-sm font-medium text-slate-600">Equipo activo</span>
+            <div class="mt-3 flex items-center -space-x-2">
+              <div class="flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-violet-500 text-xs font-bold text-white" title="Ana G.">AG</div>
+              <div class="flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-blue-500 text-xs font-bold text-white" title="Carlos M.">CM</div>
+              <div class="flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-emerald-500 text-xs font-bold text-white" title="Laura P.">LP</div>
+              <div class="flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-amber-500 text-xs font-bold text-white" title="Diego R.">DR</div>
+              <div class="flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-slate-200 text-xs font-bold text-slate-600">+2</div>
+            </div>
+            <p class="mt-2 text-xs text-slate-500">6 devs · 4 online ahora</p>
+          </div>
+
+          <div class="rounded-xl border border-red-200 bg-red-50 p-4">
+            <div class="flex items-center gap-2">
+              <svg class="h-4 w-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              <span id="sidebar-blocked-count" class="text-sm font-semibold text-red-700">0 bloqueadores</span>
+            </div>
+            <ul id="sidebar-blocked-list" class="mt-2 space-y-1 text-xs text-red-600"></ul>
+          </div>
+        </div>
+
+        <p class="mb-3 mt-6 px-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Vistas</p>
+        <nav class="space-y-1">
+          <button type="button" data-view="board" class="nav-link flex w-full items-center gap-3 rounded-lg bg-brand-50 px-3 py-2.5 text-sm font-medium text-brand-700">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7" /></svg>
+            Tablero Kanban
+          </button>
+          <button type="button" data-view="metrics" class="nav-link flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+            Métricas de Calidad
+          </button>
+          <button type="button" data-view="history" class="nav-link flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            Historial
+          </button>
+        </nav>
+      </div>
+
+      <div class="border-t border-slate-200 px-4 py-4">
+        <div class="flex items-center gap-3 rounded-lg bg-slate-50 p-3">
+          <div class="flex h-9 w-9 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">AK</div>
+          <div class="flex-1 truncate">
+            <p class="text-sm font-medium text-slate-900">Anton K.</p>
+            <p class="truncate text-xs text-slate-500">Tech Lead</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Contenido principal -->
+    <main class="flex flex-1 flex-col overflow-hidden">
+
+      <header class="flex flex-shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
+        <div>
+          <h2 id="main-title" class="text-xl font-bold text-slate-900">Sprint Board</h2>
+          <p id="main-subtitle" class="text-sm text-slate-500">Proyecto: vibe-kanban · 15 Jun – 29 Jun 2026</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <div id="search-wrapper" class="hidden items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:flex">
+            <svg class="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input id="search-input" type="text" placeholder="Buscar tareas..." class="w-48 bg-transparent text-sm outline-none placeholder:text-slate-400" />
+          </div>
+          <button id="btn-new-task" type="button" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-700">
+            + Nueva tarea
+          </button>
+        </div>
+      </header>
+
+      <!-- Vista: Tablero -->
+      <div id="view-board" class="view-panel flex flex-1 flex-col overflow-hidden">
+        <div id="filter-bar" class="flex flex-shrink-0 items-center gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <button type="button" data-filter="all" class="filter-btn whitespace-nowrap rounded-full bg-slate-900 px-3 py-1 text-xs font-medium text-white transition-colors">Todas</button>
+          <button type="button" data-filter="frontend" class="filter-btn whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200">Frontend</button>
+          <button type="button" data-filter="backend" class="filter-btn whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200">Backend</button>
+          <button type="button" data-filter="devops" class="filter-btn whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-200">DevOps</button>
+          <button id="filter-blocked" type="button" data-filter="blocked" class="filter-btn whitespace-nowrap rounded-full bg-red-100 px-3 py-1 text-xs font-medium text-red-700 transition-colors hover:bg-red-200">Bloqueadas (0)</button>
+        </div>
+
+        <div id="kanban-board" class="flex flex-1 gap-4 overflow-x-auto p-4 sm:p-6 kanban-scroll">
+          <div class="kanban-column flex w-72 flex-shrink-0 flex-col rounded-xl bg-slate-200/60" data-kanban-column="todo">
+            <div class="flex items-center justify-between px-4 py-3">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full bg-slate-400"></span>
+                <h3 class="text-sm font-semibold text-slate-700">Por Hacer</h3>
+                <span class="column-count rounded-full bg-slate-300/80 px-2 py-0.5 text-xs font-medium text-slate-600">0</span>
+              </div>
+            </div>
+            <div class="kanban-dropzone flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 kanban-scroll"></div>
+          </div>
+
+          <div class="kanban-column flex w-72 flex-shrink-0 flex-col rounded-xl bg-blue-100/60" data-kanban-column="progress">
+            <div class="flex items-center justify-between px-4 py-3">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full bg-blue-500"></span>
+                <h3 class="text-sm font-semibold text-slate-700">En Progreso</h3>
+                <span class="column-count rounded-full bg-blue-200/80 px-2 py-0.5 text-xs font-medium text-blue-700">0</span>
+              </div>
+            </div>
+            <div class="kanban-dropzone flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 kanban-scroll"></div>
+          </div>
+
+          <div class="kanban-column flex w-72 flex-shrink-0 flex-col rounded-xl bg-amber-100/60" data-kanban-column="qa">
+            <div class="flex items-center justify-between px-4 py-3">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full bg-amber-500"></span>
+                <h3 class="text-sm font-semibold text-slate-700">QA</h3>
+                <span class="column-count rounded-full bg-amber-200/80 px-2 py-0.5 text-xs font-medium text-amber-700">0</span>
+              </div>
+            </div>
+            <div class="kanban-dropzone flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 kanban-scroll"></div>
+          </div>
+
+          <div class="kanban-column flex w-72 flex-shrink-0 flex-col rounded-xl bg-emerald-100/60" data-kanban-column="done">
+            <div class="flex items-center justify-between px-4 py-3">
+              <div class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+                <h3 class="text-sm font-semibold text-slate-700">Completado</h3>
+                <span class="column-count rounded-full bg-emerald-200/80 px-2 py-0.5 text-xs font-medium text-emerald-700">0</span>
+              </div>
+            </div>
+            <div class="kanban-dropzone flex flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 kanban-scroll"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vista: Métricas -->
+      <div id="view-metrics" class="view-panel hidden flex-1 overflow-y-auto kanban-scroll p-4 sm:p-6"></div>
+
+      <!-- Vista: Historial -->
+      <div id="view-history" class="view-panel hidden flex-1 overflow-y-auto kanban-scroll p-4 sm:p-6"></div>
+    </main>
+  </div>
+
+  <!-- Modal Nueva Tarea -->
+  <div id="task-modal" class="fixed inset-0 z-50 hidden">
+    <div id="modal-backdrop" class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"></div>
+    <div class="relative flex min-h-full items-center justify-center p-4">
+      <div class="modal-panel w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div>
+            <h3 class="text-lg font-bold text-slate-900">Nueva tarea</h3>
+            <p class="text-xs text-slate-500">Se añadirá a la columna Por Hacer</p>
+          </div>
+          <button id="modal-close" type="button" class="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600" aria-label="Cerrar">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <form id="task-form" class="space-y-4 px-6 py-5">
+          <div>
+            <label for="task-title" class="mb-1.5 block text-sm font-medium text-slate-700">Título</label>
+            <input id="task-title" name="title" type="text" required maxlength="120" placeholder="Ej. Integrar API de pagos" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition-shadow focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20" />
+          </div>
+          <div>
+            <label for="task-description" class="mb-1.5 block text-sm font-medium text-slate-700">Descripción</label>
+            <textarea id="task-description" name="description" rows="3" maxlength="500" placeholder="Detalle breve de la tarea..." class="w-full resize-none rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition-shadow focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"></textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label for="task-label" class="mb-1.5 block text-sm font-medium text-slate-700">Componente</label>
+              <select id="task-label" name="label" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20">
+                <option value="frontend">Frontend</option>
+                <option value="backend">Backend</option>
+                <option value="devops">DevOps</option>
+              </select>
+            </div>
+            <div>
+              <label for="task-points" class="mb-1.5 block text-sm font-medium text-slate-700">Story Points</label>
+              <input id="task-points" name="points" type="number" min="1" max="21" value="3" required class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20" />
+            </div>
+          </div>
+          <div class="flex gap-3 border-t border-slate-200 pt-4">
+            <button id="modal-cancel" type="button" class="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">Cancelar</button>
+            <button type="submit" class="flex-1 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-700">Guardar tarea</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var STORAGE_KEY = 'vibe-kanban-state';
+      var WIP_LIMIT = 8;
+      var COLUMNS = ['todo', 'progress', 'qa', 'done'];
+
+      var COLUMN_NAMES = {
+        todo: 'Por Hacer',
+        progress: 'En Progreso',
+        qa: 'QA',
+        done: 'Completado'
+      };
+
+      var LABEL_CONFIG = {
+        frontend: { name: 'Frontend', badge: 'bg-violet-100 text-violet-700' },
+        backend: { name: 'Backend', badge: 'bg-emerald-100 text-emerald-700' },
+        devops: { name: 'DevOps', badge: 'bg-orange-100 text-orange-700' }
+      };
+
+      var DEFAULT_STATE = {
+        nextDevNumber: 150,
+        activeView: 'board',
+        activeFilter: 'all',
+        history: [],
+        columnOrder: {
+          todo: ['t1', 't2', 't3', 't4', 't5'],
+          progress: ['t6', 't7', 't8'],
+          qa: ['t9', 't10'],
+          done: ['t11', 't12', 't13', 't14']
+        },
+        tasks: {
+          t1: { id: 't1', devId: 'DEV-142', title: 'Implementar drag & drop en columnas', description: 'Integrar SortableJS para mover tarjetas entre estados del tablero.', label: 'frontend', points: 5, priority: 'media', assignee: 'AG', blocked: false, progress: 0 },
+          t2: { id: 't2', devId: 'DEV-138', title: 'Endpoint REST para CRUD de tareas', description: 'POST /tasks, PATCH /tasks/:id, GET con filtros por columna y asignado.', label: 'backend', points: 8, priority: 'alta', assignee: 'CM', blocked: false, progress: 0 },
+          t3: { id: 't3', devId: 'DEV-136', title: 'Configurar pipeline CI/CD', description: 'GitHub Actions: lint, tests, build y deploy a staging.', label: 'devops', points: 5, assignee: 'DR', blocked: true, progress: 0 },
+          t4: { id: 't4', devId: 'DEV-145', title: 'Modo oscuro del dashboard', description: 'Toggle de tema con persistencia en localStorage.', label: 'frontend', points: 3, priority: 'baja', assignee: 'LP', blocked: false, progress: 0 },
+          t5: { id: 't5', devId: 'DEV-149', title: 'Webhooks para notificaciones Slack', description: 'Avisar al equipo cuando una tarea cambie de columna.', label: 'backend', points: 5, assignee: '?', blocked: false, progress: 0 },
+          t6: { id: 't6', devId: 'DEV-140', title: 'Componente Sidebar ejecutivo', description: 'Métricas de velocidad, burndown, WIP y bloqueadores en panel lateral.', label: 'frontend', points: 5, assignee: 'AG', blocked: false, progress: 60, inProgress: true },
+          t7: { id: 't7', devId: 'DEV-131', title: 'Autenticación JWT + refresh tokens', description: 'Login, registro, middleware de autorización y rotación de tokens.', label: 'backend', points: 13, priority: 'alta', assignee: 'CM', blocked: false, progress: 40 },
+          t8: { id: 't8', devId: 'DEV-127', title: 'Diseño responsive del tablero', description: 'Scroll horizontal en móvil, sidebar colapsable en tablet.', label: 'frontend', points: 3, assignee: 'LP', blocked: false, progress: 80 },
+          t9: { id: 't9', devId: 'DEV-133', title: 'Migración de esquema v2 → v3', description: 'Añadir columnas status, assignee_id y story_points a tasks.', label: 'backend', points: 8, assignee: 'DR', blocked: false, progress: 0, inReview: true },
+          t10: { id: 't10', devId: 'DEV-128', title: 'Filtros y búsqueda de tareas', description: 'Filtrar por etiqueta, prioridad y asignado en tiempo real.', label: 'frontend', points: 5, assignee: 'AG', blocked: false, progress: 0, inReview: true },
+          t11: { id: 't11', devId: 'DEV-120', title: 'Layout base del dashboard', description: 'Grid principal, header y estructura de columnas Kanban.', label: 'frontend', points: 3, blocked: false, completedDate: '12 Jun' },
+          t12: { id: 't12', devId: 'DEV-118', title: 'Setup proyecto Node + Express', description: 'Estructura de carpetas, ESLint, Prettier y scripts npm.', label: 'backend', points: 2, blocked: false, completedDate: '10 Jun' },
+          t13: { id: 't13', devId: 'DEV-119', title: 'Docker Compose para desarrollo', description: 'PostgreSQL + Redis + API en contenedores locales.', label: 'devops', points: 5, blocked: false, completedDate: '11 Jun' },
+          t14: { id: 't14', devId: 'DEV-125', title: 'Tarjetas de tarea con badges', description: 'Prioridad, story points, etiquetas y avatar de asignado.', label: 'frontend', points: 3, blocked: false, completedDate: '13 Jun' }
+        }
+      };
+
+      var state = null;
+      var draggedCardId = null;
+      var searchQuery = '';
+
+      var kanbanBoard = document.getElementById('kanban-board');
+      var viewBoard = document.getElementById('view-board');
+      var viewMetrics = document.getElementById('view-metrics');
+      var viewHistory = document.getElementById('view-history');
+      var taskModal = document.getElementById('task-modal');
+      var taskForm = document.getElementById('task-form');
+
+      function loadState() {
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.tasks && parsed.columnOrder) return parsed;
+          }
+        } catch (e) { /* usar defaults */ }
+        return JSON.parse(JSON.stringify(DEFAULT_STATE));
+      }
+
+      function saveState() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      }
+
+      function escapeHtml(str) {
+        var div = document.createElement('div');
+        div.textContent = str || '';
+        return div.innerHTML;
+      }
+
+      function formatDate(date) {
+        var months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+        return date.getDate() + ' ' + months[date.getMonth()] + ' ' + date.getFullYear();
+      }
+
+      function formatNow() {
+        return formatDate(new Date());
+      }
+
+      function getTaskColumn(taskId) {
+        for (var i = 0; i < COLUMNS.length; i++) {
+          var col = COLUMNS[i];
+          if (state.columnOrder[col].indexOf(taskId) !== -1) return col;
+        }
+        return null;
+      }
+
+      function addHistory(message) {
+        state.history.unshift({
+          id: 'h-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          message: message,
+          timestamp: new Date().toISOString()
+        });
+        if (state.history.length > 50) state.history.length = 50;
+      }
+
+      function getAssigneeColor(initials) {
+        var colors = { AG: 'bg-violet-500', CM: 'bg-blue-500', LP: 'bg-emerald-500', DR: 'bg-amber-500' };
+        return colors[initials] || 'bg-slate-400';
+      }
+
+      function priorityBadge(priority) {
+        if (!priority) return '';
+        var map = {
+          alta: 'bg-red-50 text-red-600',
+          media: 'bg-amber-50 text-amber-600',
+          baja: 'bg-green-50 text-green-600'
+        };
+        var cls = map[priority] || 'bg-slate-50 text-slate-600';
+        var label = priority.charAt(0).toUpperCase() + priority.slice(1);
+        return '<span class="rounded ' + cls + ' px-1.5 py-0.5 text-[10px] font-medium">' + label + '</span>';
+      }
+
+      function buildCardHtml(task, column) {
+        var cfg = LABEL_CONFIG[task.label] || LABEL_CONFIG.frontend;
+        var isDone = column === 'done';
+        var isBlocked = task.blocked;
+        var borderCls = isBlocked ? 'border-red-200 bg-red-50/50' : (column === 'progress' ? 'border-blue-200 ring-2 ring-blue-400/30' : (column === 'qa' ? 'border-amber-200' : (isDone ? 'border-emerald-200 opacity-90' : 'border-slate-200')));
+        var titleCls = isDone ? 'text-sm font-semibold text-slate-600 line-through decoration-slate-300' : 'text-sm font-semibold text-slate-800';
+        var descCls = isDone ? 'mt-1.5 text-xs leading-relaxed text-slate-400' : 'mt-1.5 text-xs leading-relaxed text-slate-500';
+
+        var rightBadge = '';
+        if (isDone) {
+          rightBadge = '<svg class="h-4 w-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>';
+        } else if (isBlocked) {
+          rightBadge = '<span class="rounded bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-600">Bloqueada</span>';
+        } else if (column === 'progress' && task.inProgress) {
+          rightBadge = '<span class="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-medium text-blue-600">En curso</span>';
+        } else if (column === 'qa' || task.inReview) {
+          rightBadge = '<span class="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">En revisión</span>';
+        } else {
+          rightBadge = '<span class="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">' + escapeHtml(task.devId) + '</span>';
+        }
+
+        var progressBar = '';
+        if (column === 'progress' && task.progress > 0) {
+          progressBar = '<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200"><div class="bar-fill h-full rounded-full bg-blue-500" style="width:' + task.progress + '%"></div></div>';
+        }
+
+        var qaTags = '';
+        if (column === 'qa') {
+          qaTags = '<div class="mt-3 flex flex-wrap gap-1"><span class="rounded bg-emerald-100 px-2 py-0.5 text-[10px] text-emerald-700">✓ Code review</span><span class="rounded bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">⏳ E2E</span></div>';
+        }
+
+        var pointsCls = isDone ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600';
+        var footerRight = isDone
+          ? '<span class="text-[10px] text-slate-400">' + escapeHtml(task.completedDate || formatNow()) + '</span>'
+          : (task.assignee ? '<div class="flex h-6 w-6 items-center justify-center rounded-full ' + getAssigneeColor(task.assignee) + ' text-[10px] font-bold text-white" title="' + escapeHtml(task.assignee) + '">' + escapeHtml(task.assignee) + '</div>' : '');
+
+        var progressPct = (column === 'progress' && task.progress > 0) ? '<span class="text-[10px] text-slate-400">' + task.progress + '%</span>' : '';
+
+        return (
+          '<article draggable="true" class="kanban-card cursor-grab rounded-lg border bg-white p-4 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing ' + borderCls + '" data-card-id="' + task.id + '" data-label="' + task.label + '" data-blocked="' + (isBlocked ? 'true' : 'false') + '">' +
+            '<div class="mb-2 flex items-start justify-between gap-2">' +
+              '<span class="rounded ' + cfg.badge + ' px-2 py-0.5 text-[10px] font-semibold uppercase">' + cfg.name + '</span>' +
+              rightBadge +
+            '</div>' +
+            '<h4 class="' + titleCls + '">' + escapeHtml(task.title) + '</h4>' +
+            '<p class="' + descCls + '">' + escapeHtml(task.description) + '</p>' +
+            progressBar + qaTags +
+            '<div class="mt-3 flex items-center justify-between">' +
+              '<div class="flex items-center gap-1.5">' +
+                '<span class="rounded ' + pointsCls + ' px-1.5 py-0.5 text-[10px] font-medium">' + task.points + ' pts</span>' +
+                priorityBadge(task.priority) + progressPct +
+              '</div>' +
+              footerRight +
+            '</div>' +
+          '</article>'
+        );
+      }
+
+      function cardVisible(task, column) {
+        if (searchQuery) {
+          var q = searchQuery.toLowerCase();
+          var haystack = (task.title + ' ' + task.description + ' ' + task.devId).toLowerCase();
+          if (haystack.indexOf(q) === -1) return false;
+        }
+        if (state.activeFilter === 'all') return true;
+        if (state.activeFilter === 'blocked') return task.blocked;
+        return task.label === state.activeFilter;
+      }
+
+      function renderBoard() {
+        COLUMNS.forEach(function (col) {
+          var zone = document.querySelector('[data-kanban-column="' + col + '"] .kanban-dropzone');
+          if (!zone) return;
+          zone.innerHTML = '';
+          state.columnOrder[col].forEach(function (taskId) {
+            var task = state.tasks[taskId];
+            if (!task) return;
+            zone.insertAdjacentHTML('beforeend', buildCardHtml(task, col));
+            var card = zone.lastElementChild;
+            if (!cardVisible(task, col)) card.classList.add('filtered-hidden');
+          });
+        });
+        updateCounters();
+        updateFilterButtons();
+        updateSidebarMetrics();
+      }
+
+      function updateCounters() {
+        var counts = {};
+        COLUMNS.forEach(function (col) {
+          counts[col] = state.columnOrder[col].length;
+          var columnEl = document.querySelector('[data-kanban-column="' + col + '"]');
+          if (columnEl) {
+            var badge = columnEl.querySelector('.column-count');
+            if (badge) badge.textContent = counts[col];
+          }
+        });
+
+        var wipTotalEl = document.getElementById('wip-total');
+        var wipTodoEl = document.getElementById('wip-todo');
+        var wipProgressEl = document.getElementById('wip-progress');
+        var wipQaEl = document.getElementById('wip-qa');
+        var wipDoneEl = document.getElementById('wip-done');
+
+        if (wipTodoEl) wipTodoEl.textContent = counts.todo;
+        if (wipProgressEl) wipProgressEl.textContent = counts.progress;
+        if (wipQaEl) wipQaEl.textContent = counts.qa;
+        if (wipDoneEl) wipDoneEl.textContent = counts.done;
+
+        var wipActive = counts.todo + counts.progress;
+        if (wipTotalEl) {
+          wipTotalEl.textContent = wipActive;
+          wipTotalEl.classList.toggle('text-red-600', wipActive > WIP_LIMIT);
+          wipTotalEl.classList.toggle('text-amber-600', wipActive === WIP_LIMIT);
+          wipTotalEl.classList.toggle('text-slate-900', wipActive < WIP_LIMIT);
+        }
+
+        var blockedBtn = document.getElementById('filter-blocked');
+        var blockedCount = Object.keys(state.tasks).filter(function (id) { return state.tasks[id].blocked; }).length;
+        if (blockedBtn) blockedBtn.textContent = 'Bloqueadas (' + blockedCount + ')';
+      }
+
+      function updateSidebarMetrics() {
+        var allTasks = Object.keys(state.tasks).map(function (id) { return state.tasks[id]; });
+        var totalTasks = allTasks.length;
+        var doneTasks = state.columnOrder.done.length;
+        var totalPoints = allTasks.reduce(function (s, t) { return s + t.points; }, 0);
+        var donePoints = state.columnOrder.done.reduce(function (s, id) { return s + (state.tasks[id] ? state.tasks[id].points : 0); }, 0);
+        var pct = totalPoints ? Math.round((donePoints / totalPoints) * 100) : 0;
+
+        var donePtsEl = document.getElementById('sidebar-done-points');
+        var velocityBar = document.getElementById('sidebar-velocity-bar');
+        var burndownPct = document.getElementById('sidebar-burndown-pct');
+        var burndownDetail = document.getElementById('sidebar-burndown-detail');
+        var burndownStatus = document.getElementById('sidebar-burndown-status');
+        var burndownBars = document.getElementById('sidebar-burndown-bars');
+        var blockedCountEl = document.getElementById('sidebar-blocked-count');
+        var blockedList = document.getElementById('sidebar-blocked-list');
+
+        if (donePtsEl) donePtsEl.textContent = donePoints;
+        if (velocityBar) velocityBar.style.width = pct + '%';
+        if (burndownPct) burndownPct.textContent = pct + '%';
+        if (burndownDetail) burndownDetail.textContent = doneTasks + ' de ' + totalTasks + ' tareas completadas';
+        if (burndownStatus) {
+          burndownStatus.textContent = pct >= 70 ? 'En meta' : (pct >= 40 ? 'En riesgo' : 'Crítico');
+          burndownStatus.className = 'text-xs font-medium ' + (pct >= 70 ? 'text-emerald-600' : (pct >= 40 ? 'text-amber-600' : 'text-red-600'));
+        }
+        if (burndownBars) {
+          var segments = [100, 80, 60, 40, 20];
+          burndownBars.innerHTML = segments.map(function (seg, i) {
+            var active = pct >= seg;
+            var h = 32 - i * 6;
+            return '<div class="flex-1 self-end rounded ' + (active ? 'bg-brand-500' : 'bg-slate-200') + '" style="height:' + h + 'px;opacity:' + (active ? (1 - i * 0.15) : 1) + '"></div>';
+          }).join('');
+        }
+
+        var blocked = allTasks.filter(function (t) { return t.blocked; });
+        if (blockedCountEl) blockedCountEl.textContent = blocked.length + ' bloqueador' + (blocked.length !== 1 ? 'es' : '');
+        if (blockedList) {
+          blockedList.innerHTML = blocked.length
+            ? blocked.map(function (t) { return '<li>• ' + escapeHtml(t.title) + '</li>'; }).join('')
+            : '<li class="text-slate-500">Sin bloqueadores activos</li>';
+        }
+      }
+
+      function applyFilter(filter) {
+        state.activeFilter = filter;
+        document.querySelectorAll('.kanban-card').forEach(function (card) {
+          var taskId = card.getAttribute('data-card-id');
+          var task = state.tasks[taskId];
+          var col = getTaskColumn(taskId);
+          var visible = task && cardVisible(task, col);
+          card.classList.toggle('filtered-hidden', !visible);
+        });
+        updateFilterButtons();
+        saveState();
+      }
+
+      function updateFilterButtons() {
+        document.querySelectorAll('.filter-btn[data-filter]').forEach(function (btn) {
+          var f = btn.getAttribute('data-filter');
+          var isActive = f === state.activeFilter;
+          if (f === 'blocked') {
+            btn.classList.toggle('bg-red-700', isActive);
+            btn.classList.toggle('text-white', isActive);
+            btn.classList.toggle('bg-red-100', !isActive);
+            btn.classList.toggle('text-red-700', !isActive);
+          } else {
+            btn.classList.toggle('bg-slate-900', isActive);
+            btn.classList.toggle('text-white', isActive);
+            btn.classList.toggle('bg-slate-100', !isActive);
+            btn.classList.toggle('text-slate-600', !isActive);
+          }
+        });
+      }
+
+      function createTask(data) {
+        var id = 't-' + Date.now();
+        var devId = 'DEV-' + state.nextDevNumber++;
+        var task = {
+          id: id,
+          devId: devId,
+          title: data.title.trim(),
+          description: (data.description || '').trim(),
+          label: data.label,
+          points: parseInt(data.points, 10) || 1,
+          blocked: false,
+          progress: 0
+        };
+
+        state.tasks[id] = task;
+        state.columnOrder.todo.push(id);
+        addHistory('"' + task.title + '" creada en Por Hacer el ' + formatNow());
+        saveState();
+        renderBoard();
+        if (state.activeView === 'history') renderHistory();
+        if (state.activeView === 'metrics') renderMetrics();
+      }
+
+      function renderMetrics() {
+        var pointsByColumn = { todo: 0, progress: 0, qa: 0, done: 0 };
+        var countByColumn = { todo: 0, progress: 0, qa: 0, done: 0 };
+
+        COLUMNS.forEach(function (col) {
+          state.columnOrder[col].forEach(function (id) {
+            var t = state.tasks[id];
+            if (t) {
+              pointsByColumn[col] += t.points;
+              countByColumn[col]++;
+            }
+          });
+        });
+
+        var totalPoints = pointsByColumn.todo + pointsByColumn.progress + pointsByColumn.qa + pointsByColumn.done;
+        var donePct = totalPoints ? Math.round((pointsByColumn.done / totalPoints) * 100) : 0;
+        var maxPoints = Math.max(pointsByColumn.todo, pointsByColumn.progress, pointsByColumn.qa, pointsByColumn.done, 1);
+
+        var barColors = {
+          todo: 'bg-slate-400',
+          progress: 'bg-blue-500',
+          qa: 'bg-amber-500',
+          done: 'bg-emerald-500'
+        };
+
+        var barsHtml = COLUMNS.map(function (col) {
+          var pct = Math.round((pointsByColumn[col] / maxPoints) * 100);
+          return (
+            '<div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">' +
+              '<div class="mb-3 flex items-center justify-between">' +
+                '<span class="text-sm font-semibold text-slate-700">' + COLUMN_NAMES[col] + '</span>' +
+                '<span class="text-xs text-slate-500">' + countByColumn[col] + ' tareas</span>' +
+              '</div>' +
+              '<div class="mb-2 flex items-end gap-3">' +
+                '<span class="text-3xl font-bold text-slate-900">' + pointsByColumn[col] + '</span>' +
+                '<span class="mb-1 text-sm text-slate-400">story points</span>' +
+              '</div>' +
+              '<div class="h-4 overflow-hidden rounded-full bg-slate-100">' +
+                '<div class="bar-fill h-full rounded-full ' + barColors[col] + '" style="width:' + pct + '%"></div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        var labelPoints = { frontend: 0, backend: 0, devops: 0 };
+        Object.keys(state.tasks).forEach(function (id) {
+          var t = state.tasks[id];
+          if (labelPoints[t.label] !== undefined) labelPoints[t.label] += t.points;
+        });
+        var maxLabel = Math.max(labelPoints.frontend, labelPoints.backend, labelPoints.devops, 1);
+
+        viewMetrics.innerHTML = (
+          '<div class="mx-auto max-w-4xl space-y-6">' +
+            '<div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">' +
+              '<h3 class="text-lg font-bold text-slate-900">Avance del Sprint</h3>' +
+              '<p class="mt-1 text-sm text-slate-500">Progreso basado en story points completados</p>' +
+              '<div class="mt-6 flex items-center gap-6">' +
+                '<div class="relative flex h-32 w-32 flex-shrink-0 items-center justify-center rounded-full" style="background:conic-gradient(#10b981 ' + donePct + '%, #e2e8f0 0)">' +
+                  '<div class="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white">' +
+                    '<span class="text-2xl font-bold text-slate-900">' + donePct + '%</span>' +
+                    '<span class="text-[10px] text-slate-500">completado</span>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex-1 space-y-3">' +
+                  '<div class="flex justify-between text-sm"><span class="text-slate-600">Total sprint</span><span class="font-semibold">' + totalPoints + ' pts</span></div>' +
+                  '<div class="flex justify-between text-sm"><span class="text-slate-600">Completados</span><span class="font-semibold text-emerald-600">' + pointsByColumn.done + ' pts</span></div>' +
+                  '<div class="flex justify-between text-sm"><span class="text-slate-600">En curso + QA</span><span class="font-semibold text-blue-600">' + (pointsByColumn.progress + pointsByColumn.qa) + ' pts</span></div>' +
+                  '<div class="flex justify-between text-sm"><span class="text-slate-600">Por hacer</span><span class="font-semibold text-slate-600">' + pointsByColumn.todo + ' pts</span></div>' +
+                  '<div class="mt-2 h-3 overflow-hidden rounded-full bg-slate-200">' +
+                    '<div class="bar-fill h-full rounded-full bg-gradient-to-r from-brand-500 to-emerald-500" style="width:' + donePct + '%"></div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div>' +
+              '<h3 class="mb-4 text-base font-bold text-slate-900">Story Points por estado</h3>' +
+              '<div class="grid gap-4 sm:grid-cols-2">' + barsHtml + '</div>' +
+            '</div>' +
+            '<div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">' +
+              '<h3 class="mb-4 text-base font-bold text-slate-900">Distribución por componente</h3>' +
+              '<div class="space-y-4">' +
+                ['frontend', 'backend', 'devops'].map(function (lbl) {
+                  var cfg = LABEL_CONFIG[lbl];
+                  var barCls = { frontend: 'bg-violet-400', backend: 'bg-emerald-400', devops: 'bg-orange-400' }[lbl];
+                  var w = Math.round((labelPoints[lbl] / maxLabel) * 100);
+                  return '<div><div class="mb-1 flex justify-between text-sm"><span class="font-medium text-slate-700">' + cfg.name + '</span><span class="text-slate-500">' + labelPoints[lbl] + ' pts</span></div><div class="h-3 overflow-hidden rounded-full bg-slate-100"><div class="bar-fill h-full rounded-full ' + barCls + '" style="width:' + w + '%"></div></div></div>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+
+      function renderHistory() {
+        if (!state.history.length) {
+          viewHistory.innerHTML = (
+            '<div class="mx-auto max-w-2xl rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">' +
+              '<svg class="mx-auto h-12 w-12 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>' +
+              '<p class="mt-4 text-sm font-medium text-slate-600">Sin movimientos registrados</p>' +
+              '<p class="mt-1 text-xs text-slate-400">Los cambios en el tablero aparecerán aquí</p>' +
+            '</div>'
+          );
+          return;
+        }
+
+        var itemsHtml = state.history.map(function (entry, i) {
+          var d = new Date(entry.timestamp);
+          var time = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+          return (
+            '<li class="relative flex gap-4 pb-8 last:pb-0">' +
+              (i < state.history.length - 1 ? '<span class="absolute left-[11px] top-6 h-full w-0.5 bg-slate-200"></span>' : '') +
+              '<span class="relative z-10 mt-1 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-600">' +
+                '<svg class="h-3 w-3" fill="currentColor" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" /></svg>' +
+              '</span>' +
+              '<div class="flex-1 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">' +
+                '<p class="text-sm text-slate-800">' + escapeHtml(entry.message) + '</p>' +
+                '<p class="mt-1 text-xs text-slate-400">' + formatDate(d) + ' · ' + time + '</p>' +
+              '</div>' +
+            '</li>'
+          );
+        }).join('');
+
+        viewHistory.innerHTML = (
+          '<div class="mx-auto max-w-2xl">' +
+            '<div class="mb-6">' +
+              '<h3 class="text-lg font-bold text-slate-900">Bitácora de actividad</h3>' +
+              '<p class="mt-1 text-sm text-slate-500">Últimos ' + state.history.length + ' movimientos en el tablero</p>' +
+            '</div>' +
+            '<ul class="space-y-0">' + itemsHtml + '</ul>' +
+          '</div>'
+        );
+      }
+
+      function switchView(view) {
+        state.activeView = view;
+        saveState();
+
+        viewBoard.classList.toggle('hidden', view !== 'board');
+        viewBoard.classList.toggle('flex', view === 'board');
+        viewMetrics.classList.toggle('hidden', view !== 'metrics');
+        viewHistory.classList.toggle('hidden', view !== 'history');
+
+        var title = document.getElementById('main-title');
+        var subtitle = document.getElementById('main-subtitle');
+        var searchWrapper = document.getElementById('search-wrapper');
+        var btnNew = document.getElementById('btn-new-task');
+
+        var titles = {
+          board: ['Sprint Board', 'Proyecto: vibe-kanban · 15 Jun – 29 Jun 2026'],
+          metrics: ['Métricas de Calidad', 'Reporte de story points y avance del sprint'],
+          history: ['Historial', 'Bitácora de movimientos del tablero Kanban']
+        };
+
+        if (title) title.textContent = titles[view][0];
+        if (subtitle) subtitle.textContent = titles[view][1];
+        if (searchWrapper) searchWrapper.classList.toggle('sm:flex', view === 'board');
+        if (searchWrapper) searchWrapper.classList.toggle('hidden', view !== 'board');
+        if (btnNew) btnNew.classList.toggle('hidden', view !== 'board');
+
+        document.querySelectorAll('.nav-link').forEach(function (link) {
+          var isActive = link.getAttribute('data-view') === view;
+          link.classList.toggle('bg-brand-50', isActive);
+          link.classList.toggle('font-medium', isActive);
+          link.classList.toggle('text-brand-700', isActive);
+          link.classList.toggle('text-slate-600', !isActive);
+          link.classList.toggle('hover:bg-slate-100', !isActive);
+        });
+
+        if (view === 'metrics') renderMetrics();
+        if (view === 'history') renderHistory();
+      }
+
+      function openModal() {
+        taskForm.reset();
+        document.getElementById('task-points').value = '3';
+        taskModal.classList.remove('hidden');
+        document.body.classList.add('overflow-hidden');
+        setTimeout(function () { document.getElementById('task-title').focus(); }, 50);
+      }
+
+      function closeModal() {
+        taskModal.classList.add('hidden');
+        document.body.classList.remove('overflow-hidden');
+      }
+
+      function initDragAndDrop() {
+        kanbanBoard.addEventListener('dragstart', function (e) {
+          var card = e.target.closest('.kanban-card');
+          if (!card) return;
+          draggedCardId = card.getAttribute('data-card-id');
+          card.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', draggedCardId);
+        });
+
+        kanbanBoard.addEventListener('dragend', function (e) {
+          var card = e.target.closest('.kanban-card');
+          if (card) card.classList.remove('dragging');
+          draggedCardId = null;
+          document.querySelectorAll('.kanban-column').forEach(function (c) { c.classList.remove('drag-over'); });
+        });
+
+        kanbanBoard.addEventListener('dragover', function (e) {
+          if (e.target.closest('.kanban-dropzone')) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+          }
+        });
+
+        kanbanBoard.addEventListener('dragenter', function (e) {
+          var zone = e.target.closest('.kanban-dropzone');
+          if (zone) zone.closest('.kanban-column').classList.add('drag-over');
+        });
+
+        kanbanBoard.addEventListener('dragleave', function (e) {
+          var zone = e.target.closest('.kanban-dropzone');
+          if (zone && !zone.contains(e.relatedTarget)) {
+            zone.closest('.kanban-column').classList.remove('drag-over');
+          }
+        });
+
+        kanbanBoard.addEventListener('drop', function (e) {
+          var zone = e.target.closest('.kanban-dropzone');
+          if (!zone || !draggedCardId) return;
+          e.preventDefault();
+          zone.closest('.kanban-column').classList.remove('drag-over');
+          var toColumn = zone.closest('.kanban-column').getAttribute('data-kanban-column');
+          var fromColumn = getTaskColumn(draggedCardId);
+          if (!fromColumn) return;
+
+          var task = state.tasks[draggedCardId];
+          var insertBefore = e.target.closest('.kanban-card');
+          if (insertBefore && insertBefore.getAttribute('data-card-id') === draggedCardId) {
+            insertBefore = null;
+          }
+
+          state.columnOrder[fromColumn] = state.columnOrder[fromColumn].filter(function (id) { return id !== draggedCardId; });
+
+          if (insertBefore) {
+            var refId = insertBefore.getAttribute('data-card-id');
+            var idx = state.columnOrder[toColumn].indexOf(refId);
+            state.columnOrder[toColumn].splice(idx >= 0 ? idx : state.columnOrder[toColumn].length, 0, draggedCardId);
+          } else {
+            state.columnOrder[toColumn].push(draggedCardId);
+          }
+
+          if (fromColumn !== toColumn) {
+            if (toColumn === 'done') {
+              task.completedDate = formatNow();
+              task.inProgress = false;
+              task.inReview = false;
+            } else if (toColumn === 'progress') {
+              task.inProgress = true;
+              task.inReview = false;
+              if (!task.progress) task.progress = 25;
+            } else if (toColumn === 'qa') {
+              task.inReview = true;
+              task.inProgress = false;
+            } else if (toColumn === 'todo') {
+              task.inProgress = false;
+              task.inReview = false;
+            }
+            addHistory('"' + task.title + '" movida a ' + COLUMN_NAMES[toColumn] + ' el ' + formatNow());
+          }
+
+          saveState();
+          renderBoard();
+        });
+      }
+
+      function initEvents() {
+        document.getElementById('btn-new-task').addEventListener('click', openModal);
+        document.getElementById('modal-close').addEventListener('click', closeModal);
+        document.getElementById('modal-cancel').addEventListener('click', closeModal);
+        document.getElementById('modal-backdrop').addEventListener('click', closeModal);
+
+        taskForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          createTask({
+            title: document.getElementById('task-title').value,
+            description: document.getElementById('task-description').value,
+            label: document.getElementById('task-label').value,
+            points: document.getElementById('task-points').value
+          });
+          closeModal();
+        });
+
+        document.querySelectorAll('.filter-btn[data-filter]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            applyFilter(btn.getAttribute('data-filter'));
+          });
+        });
+
+        document.querySelectorAll('.nav-link[data-view]').forEach(function (link) {
+          link.addEventListener('click', function () {
+            switchView(link.getAttribute('data-view'));
+          });
+        });
+
+        document.getElementById('search-input').addEventListener('input', function (e) {
+          searchQuery = e.target.value.trim();
+          applyFilter(state.activeFilter);
+        });
+
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && !taskModal.classList.contains('hidden')) closeModal();
+        });
+      }
+
+      function init() {
+        state = loadState();
+        renderBoard();
+        initDragAndDrop();
+        initEvents();
+        switchView(state.activeView || 'board');
+        applyFilter(state.activeFilter || 'all');
+      }
+
+      init();
+    })();
+  </script>
+<div class="fixed bottom-4 right-4 z-50">
+    <button id="theme-toggle" class="flex h-12 w-12 items-center justify-center rounded-full bg-slate-800 text-amber-400 shadow-lg border border-slate-700 transition hover:scale-110 active:scale-95 dark:bg-white dark:text-slate-900">
+        <span id="toggle-icon">🌙</span>
+    </button>
+</div>
+
+<script>
+    const themeToggleBtn = document.getElementById('theme-toggle');
+    const toggleIcon = document.getElementById('toggle-icon');
+    
+    // Al cargar la página, revisar si ya existía preferencia en LocalStorage o aplicar por defecto
+    if (localStorage.getItem('theme') === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+        toggleIcon.textContent = '☀️';
+        themeToggleBtn.className = "flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg border border-slate-200 transition hover:scale-110 active:scale-95";
+    } else {
+        document.documentElement.classList.remove('dark');
+        toggleIcon.textContent = '🌙';
+    }
+
+    // Lógica interactiva del botón
+    themeToggleBtn.addEventListener('click', function() {
+        if (document.documentElement.classList.contains('dark')) {
+            document.documentElement.classList.remove('dark');
+            localStorage.setItem('theme', 'light');
+            toggleIcon.textContent = '🌙';
+            themeToggleBtn.className = "flex h-12 w-12 items-center justify-center rounded-full bg-slate-800 text-amber-400 shadow-lg border border-slate-700 transition hover:scale-110 active:scale-95";
+        } else {
+            document.documentElement.classList.add('dark');
+            localStorage.setItem('theme', 'dark');
+            toggleIcon.textContent = '☀️';
+            themeToggleBtn.className = "flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg border border-slate-200 transition hover:scale-110 active:scale-95";
+        }
+    });
+</script>
+</body>
+</html>
